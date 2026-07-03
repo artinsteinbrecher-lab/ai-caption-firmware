@@ -539,8 +539,9 @@ void Application::InitializeProtocol() {
             auto display = Board::GetInstance().GetDisplay();
             if (caption_mode_) {
                 // caption 设备：不清空字幕，显示"重连中"，启动自动重连
+                // 不重置 reconnect_retry_count_，让指数退避生效
+                // 计数器在 OnAudioChannelOpened 中连接成功时才重置
                 display->SetStatus("重连中...");
-                reconnect_retry_count_ = 0;
                 StartReconnectTimer();
             } else {
                 // 原始行为：清空消息，进入待机
@@ -992,7 +993,10 @@ void Application::SetListeningMode(ListeningMode mode) {
 }
 
 ListeningMode Application::GetDefaultListeningMode() const {
-    return kListeningModeRealtime;
+    if (caption_mode_) {
+        return kListeningModeRealtime;
+    }
+    return aec_mode_ == kAecOff ? kListeningModeAutoStop : kListeningModeRealtime;
 }
 
 void Application::StartReconnectTimer() {
