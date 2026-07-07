@@ -830,12 +830,12 @@ void LcdDisplay::ClearChatMessages() {
     
     // Reset chat_message_label_ as it has been deleted
     chat_message_label_ = nullptr;
-    
-    // Show the centered AI logo (emoji_label_) again
-    if (emoji_label_ != nullptr) {
-        lv_obj_remove_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
-    }
-    
+
+    // Caption mode: keep emoji hidden (no expression animation)
+    // if (emoji_label_ != nullptr) {
+    //     lv_obj_remove_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+    // }
+
     ESP_LOGI(TAG, "Chat messages cleared");
 }
 #else
@@ -1083,13 +1083,25 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
     auto lvgl_theme = static_cast<LvglTheme*>(current_theme_);
     auto text_font = lvgl_theme->text_font()->font();
 
-    // caption 角色特殊处理：占据大部分屏幕，居中换行显示
+    // caption 角色特殊处理：全屏纯色背景，隐藏所有遮挡元素
     if (strcmp(role, "caption") == 0) {
+        // 隐藏居中图标，防止遮挡字幕
+        if (emoji_box_ != nullptr) {
+            lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
+        }
+        // 隐藏顶部状态栏
+        if (top_bar_ != nullptr) {
+            lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (status_bar_ != nullptr) {
+            lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
+        }
         if (bottom_bar_ != nullptr) {
             lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
-            // 扩展 bottom_bar 到屏幕 70% 高度，居中显示
-            lv_obj_set_height(bottom_bar_, LV_VER_RES * 70 / 100);
+            // 全屏显示，纯色不透明背景
+            lv_obj_set_size(bottom_bar_, LV_HOR_RES, LV_VER_RES);
             lv_obj_align(bottom_bar_, LV_ALIGN_CENTER, 0, 0);
+            lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_COVER, 0);
             lv_obj_set_style_pad_all(bottom_bar_, lvgl_theme->spacing(8), 0);
         }
         lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
@@ -1146,6 +1158,9 @@ void LcdDisplay::ClearChatMessages() {
 #endif
 
 void LcdDisplay::SetEmotion(const char* emotion) {
+    // Caption-only device: disable all emotion animations
+    return;
+
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetEmotion('%s') called before SetupUI() - emotion will not be displayed!", emotion);
     }

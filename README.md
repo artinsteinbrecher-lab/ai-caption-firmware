@@ -1,55 +1,122 @@
-# AI字幕辅助设备 — 固件
+# AI 实时字幕设备
 
-基于 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) 完整源码修改的实时语音转字幕设备固件，专为听障人士设计的辅助工具。
+> 听障辅助工具 — 麦克风采集语音，实时显示字幕文字，无需联网对话
 
-## 项目简介
+[![硬件](https://img.shields.io/badge/硬件-立创实战派_ESP32--S3-blue)](https://wiki.lckfb.com/zh-hans/esp32s3-szp/)
+[![ASR](https://img.shields.io/badge/ASR-阿里云百炼_Paraformer-orange)](https://dashscope.aliyun.com/)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-本项目在原版小智 ESP32 固件基础上进行裁剪和修改，去除了 AI 对话、LLM、TTS 等功能，只保留：麦克风采集语音 → WebSocket 上传后端 → 后端调用阿里云百炼实时 ASR → 流式返回识别文本 → 屏幕显示字幕。
+---
 
-## 适用硬件
+## 效果
 
-- **立创实战派 ESP32-S3**（lichuang-dev 板型）— 嘉立创商城售卖的成品板子，内置 SPI LCD 屏（ST7789, 320×240）、MEMS 麦克风、扬声器，开箱即用
-- 也可用于立创实战派 ESP32-C3（lichuang-c3-dev），但 C3 无 PSRAM、内存紧张，建议优先选 S3
+设备开机后自动联网，麦克风持续监听，说话时屏幕实时显示识别到的文字（黑底白字大字幕），停止说话后字幕保持不清空。**没有语音回复，没有对话，只有字幕。**
 
-## 修改文件清单（共 4 个文件）
+---
 
-| 文件 | 修改内容 |
-|------|----------|
-| `main/application.h` | 新增 `caption_mode_` 标志、重连定时器成员、`StartReconnectTimer()` 等方法声明 |
-| `main/application.cc` | 断线指数退避自动重连（1s→2s→4s→8s→16s→30s）、caption 模式角色控制、idle 状态不清空字幕、静音超时不弹唤醒词 |
-| `main/display/lcd_display.cc` | 默认样式分支（`#else`）添加 caption 全屏居中换行显示；WeChat 样式分支添加标签复用避免每帧重建 |
-| `main/display/oled_display.cc` | 添加 else 分支恢复 `content_left_` 可见性 |
+## 所需材料
 
-## 关键修复
+| 物品 | 说明 | 参考价格 |
+|------|------|----------|
+| **立创实战派 ESP32-S3** | 主控板，内置 LCD 屏幕+麦克风 | ¥59 |
+| **USB-C 数据线** | 用于烧录固件和供电 | — |
+| **服务器**（可选） | 公网 IP 的 VPS，用于部署后端 | ¥24/月起 |
+| **阿里云百炼 API Key** | 免费额度足够个人使用 | 免费 |
 
-### P0 修复（影响设备可用性）
+> **没有服务器？** 也可以在本地电脑上运行后端，手机和设备连同一个 WiFi 即可。
 
-- **断线自动重连**：网络断开后设备显示"重连中..."，自动按指数退避策略重连（1s→2s→4s→8s→16s→30s），最多重试 10 次，重连成功后字幕继续更新
-- **静音超时不泄漏连接**：caption 模式下静音超时直接关闭连接，不触发 AI 对话流程
-- **LVGL 对象复用**：避免每次 ASR 中间结果都 `lv_obj_clean` 重建全部 LVGL 对象，改为复用已有标签直接更新文本
+---
 
-### P1 修复（影响稳定性）
+## 工作原理
 
-- **默认样式 caption 显示**：立创实战派 S3 使用 DEFAULT 消息样式，不启用 `CONFIG_USE_WECHAT_MESSAGE_STYLE`，原版代码的 caption 处理只在 WeChat 分支中，在目标硬件上完全不生效。本次修复在 `#else` 默认分支中添加了完整的 caption 显示逻辑
-- **OLED 恢复显示**：caption 消息结束后恢复 `content_left_` 的可见性和布局
+```
+麦克风
+  │ 音频(Opus编码)
+  ▼
+立创实战派 ESP32-S3
+  │ WebSocket 实时传输
+  ▼
+后端服务器 (Python)
+  │ PCM音频
+  ▼
+阿里云百炼 Paraformer ASR
+  │ 识别文字
+  ▼
+后端服务器
+  │ WebSocket 推送字幕
+  ▼
+立创实战派屏幕显示字幕
+```
 
-## 编译方法
+---
 
-1. 安装 ESP-IDF v5.4 或以上版本
-2. 设置目标芯片：`idf.py set-target esp32s3`
-3. 选择板型配置：`idf.py menuconfig` → XiaZhi Board → 选择 `lichuang-dev`
-4. 编译：`idf.py -DBOARD=lichuang-dev build`
-5. 烧录：`idf.py -DBOARD=lichuang-dev flash`
+## 快速开始（4 步）
 
-## 配套后端
+### 第 1 步：申请阿里云百炼 API Key
 
-后端代码请见：[ai-caption-server](https://github.com/artinsteinbrecher-lab/ai-caption-server)
+→ 详见 [docs/01-aliyun-api.md](docs/01-aliyun-api.md)
 
-## 使用文档
+### 第 2 步：部署后端服务器
 
-详细使用手册（含服务端搭建、固件烧录、故障排查）请见：[ai-caption](https://github.com/artinsteinbrecher-lab/ai-caption)
+→ 详见 [docs/02-server-deploy.md](docs/02-server-deploy.md)
+
+配套后端仓库：[ai-caption-server](https://github.com/artinsteinbrecher-lab/ai-caption-server)
+
+### 第 3 步：烧录固件
+
+→ 详见 [docs/03-firmware-flash.md](docs/03-firmware-flash.md)
+
+### 第 4 步：配网并连接后端
+
+→ 详见 [docs/04-device-config.md](docs/04-device-config.md)
+
+---
+
+## 目录结构
+
+```
+ai-caption-firmware/
+├── docs/
+│   ├── 01-aliyun-api.md        # 阿里云 API Key 申请
+│   ├── 02-server-deploy.md     # 后端部署
+│   ├── 03-firmware-flash.md    # 固件烧录
+│   ├── 04-device-config.md     # 设备配置
+│   └── 05-troubleshooting.md   # 故障排查
+├── main/
+│   ├── boards/lichuang-caption/  # 立创字幕板型文件
+│   └── display/lcd_display.cc   # 字幕显示逻辑
+└── README.md
+```
+
+---
+
+## 技术规格
+
+| 项目 | 参数 |
+|------|------|
+| 主控 | ESP32-S3, 240MHz, 8MB Flash, 8MB PSRAM |
+| 屏幕 | ST7789 320×240 SPI LCD |
+| 音频采集 | ES7210 MEMS 麦克风, 16kHz 单声道 |
+| 连接协议 | WebSocket (ws://) |
+| ASR 模型 | 阿里云 paraformer-realtime-v2 |
+| 延迟 | ~300ms（局域网），~500ms（公网） |
+
+---
+
+## 常见问题
+
+→ 详见 [docs/05-troubleshooting.md](docs/05-troubleshooting.md)
+
+---
 
 ## 致谢
 
-基于以下开源项目修改：
-- [78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) — 小智 ESP32 原版固件
+- 固件基于 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) 二次开发
+- 后端基于 [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) 二次开发
+- ASR 服务由 [阿里云百炼](https://bailian.aliyun.com/) 提供
+
+---
+
+## License
+
+MIT
