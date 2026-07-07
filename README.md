@@ -18,7 +18,7 @@
 
 | 物品 | 说明 | 参考价格 |
 |------|------|----------|
-| **立创实战派 ESP32-S3** | 主控板，内置 LCD 屏幕+麦克风 | ¥59 |
+| **立创实战派 ESP32-S3** | 主控板，内置 LCD 屏幕+麦克风 | ¥180（[立创官网](https://wiki.lckfb.com/zh-hans/esp32s3-szp/)） |
 | **USB-C 数据线** | 用于烧录固件和供电 | — |
 | **服务器**（可选） | 公网 IP 的 VPS，用于部署后端 | ¥24/月起 |
 | **阿里云百炼 API Key** | 免费额度足够个人使用 | 免费 |
@@ -72,21 +72,59 @@
 
 ---
 
-## 目录结构
+## 仓库结构
 
 ```
 ai-caption-firmware/
-├── docs/
-│   ├── 01-aliyun-api.md        # 阿里云 API Key 申请
-│   ├── 02-server-deploy.md     # 后端部署
-│   ├── 03-firmware-flash.md    # 固件烧录
-│   ├── 04-device-config.md     # 设备配置
-│   └── 05-troubleshooting.md   # 故障排查
-├── main/
-│   ├── boards/lichuang-caption/  # 立创字幕板型文件
-│   └── display/lcd_display.cc   # 字幕显示逻辑
-└── README.md
+│
+├── docs/                              # 📖 使用文档（从这里开始）
+│   ├── 01-aliyun-api.md               #   Step 1：申请阿里云百炼 API Key
+│   ├── 02-server-deploy.md            #   Step 2：部署后端服务器
+│   ├── 03-firmware-flash.md           #   Step 3：烧录固件到设备
+│   ├── 04-device-config.md            #   Step 4：配置设备 WiFi 和服务器地址
+│   └── 05-troubleshooting.md          #   遇到问题看这里
+│
+├── main/                              # 🔧 固件源代码（ESP-IDF 项目）
+│   │
+│   ├── boards/                        # 硬件板型适配目录
+│   │   └── lichuang-caption/          # ⭐ 立创字幕板型（本项目新增）
+│   │       ├── config.h               #   引脚定义（LCD/I2C/SPI/麦克风）
+│   │       ├── lichuang_caption_board.cc  # 板级初始化，功放永久关闭
+│   │       └── config.json            #   构建配置（target=esp32s3）
+│   │
+│   ├── display/                       # 显示驱动
+│   │   └── lcd_display.cc             # ⭐ 字幕显示逻辑（全屏纯色，禁表情）
+│   │
+│   ├── application.cc                 # ⭐ 主逻辑，含字幕模式控制
+│   ├── application.h                  #   caption_mode_ 标志声明
+│   ├── ota.cc                         #   设备启动时从服务器获取 WebSocket 地址
+│   │
+│   ├── protocols/
+│   │   └── websocket_protocol.cc      #   WebSocket 连接实现
+│   │
+│   ├── Kconfig.projbuild              # ⭐ 板型选择 + OTA URL 默认值（可在此改默认服务器）
+│   └── CMakeLists.txt                 #   构建系统，lichuang-caption 板型注册
+│
+├── sdkconfig                          # ⭐ 编译配置（板型/样式/OTA URL 的实际生效值）
+│                                      #   修改这里的 CONFIG_OTA_URL 可永久指定服务器
+│
+├── build/                             # 编译产物（git 忽略，编译后自动生成）
+│   ├── xiaozhi.bin                    #   主固件（烧录地址 0x20000）
+│   ├── bootloader/bootloader.bin      #   引导程序（烧录地址 0x0）
+│   ├── partition_table/               #   分区表（烧录地址 0x8000）
+│   └── generated_assets.bin          #   字体/音效资源（烧录地址 0x800000）
+│
+└── README.md                          # 本文件
 ```
+
+### 关键文件说明
+
+| 文件 | 作用 | 什么时候需要改 |
+|------|------|----------------|
+| `sdkconfig` 第601行 | `CONFIG_OTA_URL` — 设备开机时访问的服务器地址 | 更换服务器时 |
+| `main/boards/lichuang-caption/config.h` | LCD/麦克风/IO扩展芯片引脚定义 | 移植到其他硬件时 |
+| `main/display/lcd_display.cc` | 字幕显示区域、字体大小、背景颜色 | 调整显示效果时 |
+| `main/application.cc` | 字幕模式逻辑、重连策略 | 调整行为时 |
 
 ---
 
