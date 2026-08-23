@@ -11,6 +11,7 @@
 #include <esp_err.h>
 #include <esp_lvgl_port.h>
 #include <esp_psram.h>
+#include <esp_timer.h>
 #include <cstring>
 #include <src/misc/cache/lv_cache.h>
 
@@ -53,6 +54,57 @@ void RemoveOldestCaptionLine(std::string* history) {
         return;
     }
     history->erase(0, newline + 1);
+}
+
+bool IsCaptionSentenceBreak(const std::string& text, size_t offset, size_t* width) {
+    const unsigned char current = static_cast<unsigned char>(text[offset]);
+    if (current == '.' || current == '!' || current == '?') {
+        *width = 1;
+        return true;
+    }
+    // UTF-8: 。 (E3 80 82), ！ (EF BC 81), ？ (EF BC 9F)
+    if ((offset + 2 < text.size() && text.compare(offset, 3, "。") == 0) ||
+        (offset + 2 < text.size() && text.compare(offset, 3, "！") == 0) ||
+        (offset + 2 < text.size() && text.compare(offset, 3, "？") == 0)) {
+        *width = 3;
+        return true;
+    }
+    return false;
+}
+
+void AppendCaptionLine(std::string* history, const std::string& line) {
+    const size_t first = line.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return;
+    }
+    const size_t last = line.find_last_not_of(" \t\r\n");
+    if (!history->empty()) {
+        *history += '\n';
+    }
+    *history += line.substr(first, last - first + 1);
+}
+
+void AppendCaptionSentences(std::string* history, const std::string& completed_text) {
+    // The server normally emits one final sentence, but the device owns the
+    // reader layout: a final payload containing several sentence stops must
+    // become several physical subtitle lines rather than one chat paragraph.
+    size_t line_start = 0;
+    for (size_t offset = 0; offset < completed_text.size();) {
+        if (completed_text[offset] == '\n') {
+            AppendCaptionLine(history, completed_text.substr(line_start, offset - line_start));
+            line_start = ++offset;
+            continue;
+        }
+        size_t punctuation_width = 0;
+        if (IsCaptionSentenceBreak(completed_text, offset, &punctuation_width)) {
+            AppendCaptionLine(history, completed_text.substr(line_start, offset - line_start + punctuation_width));
+            offset += punctuation_width;
+            line_start = offset;
+            continue;
+        }
+        ++offset;
+    }
+    AppendCaptionLine(history, completed_text.substr(line_start));
 }
 }  // namespace
 
@@ -1325,6 +1377,7 @@ void LcdDisplay::ShowCaptionWaiting(const char* text) {
     EnterCaptionModeLocked();
     caption_history_.clear();
     caption_partial_.clear();
+    caption_last_partial_render_us_ = 0;
     if (chat_message_label_ != nullptr) {
         lv_label_set_text(chat_message_label_, text == nullptr ? "" : text);
         lv_obj_update_layout(bottom_bar_);
@@ -1338,15 +1391,25 @@ void LcdDisplay::UpdateCaption(const char* text, bool is_final) {
 
     const std::string incoming = text == nullptr ? "" : text;
     if (is_final) {
+        // A final packet replaces the same text that was already visible as
+        // the live line.  Commit it exactly once, split at sentence stops,
+        // then clear the active line so the next utterance starts below it.
         if (!incoming.empty()) {
-            if (!caption_history_.empty()) {
-                caption_history_ += '\n';
-            }
-            caption_history_ += incoming;
+            AppendCaptionSentences(&caption_history_, incoming);
         }
         caption_partial_.clear();
     } else {
+        // Partial packets are full ASR snapshots, never deltas.  Replacing
+        // this one field prevents a new streaming update from being appended
+        // to its older version or from creating a chat-style duplicate.
         caption_partial_ = incoming;
+        const int64_t now_us = esp_timer_get_time();
+        constexpr int64_t kMinPartialRenderIntervalUs = 120000;
+        if (caption_last_partial_render_us_ != 0 &&
+            now_us - caption_last_partial_render_us_ < kMinPartialRenderIntervalUs) {
+            return;
+        }
+        caption_last_partial_render_us_ = now_us;
     }
     RenderCaptionLocked();
 }
@@ -1356,6 +1419,7 @@ void LcdDisplay::ResetCaption() {
     EnterCaptionModeLocked();
     caption_history_.clear();
     caption_partial_.clear();
+    caption_last_partial_render_us_ = 0;
     if (chat_message_label_ != nullptr) {
         lv_label_set_text(chat_message_label_, "");
         lv_obj_update_layout(bottom_bar_);

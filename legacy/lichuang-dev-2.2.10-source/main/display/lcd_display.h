@@ -41,6 +41,7 @@ protected:
     // channel reconnect and never stores a conversation history.
     std::string caption_history_;
     std::string caption_partial_;
+    int64_t caption_last_partial_render_us_ = 0;
 
     void InitializeLcdThemes();
     void EnterCaptionModeLocked();
