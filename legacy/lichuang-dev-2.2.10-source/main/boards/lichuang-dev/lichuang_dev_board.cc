@@ -266,7 +266,12 @@ public:
         InitializeSt7789Display();
         InitializeTouch();
         InitializeButtons();
+#if CONFIG_XIAOZHI_CAPTION_ONLY_MODE
+        camera_ = nullptr;
+        ESP_LOGI(TAG, "Caption-only mode: camera initialization disabled");
+#else
         InitializeCamera();
+#endif
         InitializeTools();
 
         GetBacklight()->RestoreBrightness();

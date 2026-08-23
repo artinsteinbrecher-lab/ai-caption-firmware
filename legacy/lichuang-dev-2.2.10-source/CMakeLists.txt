@@ -13,5 +13,5 @@ idf_build_set_property(MINIMAL_BUILD ON)
 # a release build starts.
 idf_build_set_property(DEPENDENCIES_LOCK dependencies.lock)
 
-set(PROJECT_VER "2.2.8")
+set(PROJECT_VER "2.2.10")
 project(xiaozhi)
