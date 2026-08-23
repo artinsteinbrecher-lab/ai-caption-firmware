@@ -108,6 +108,12 @@ ai-caption-firmware/
 ├── sdkconfig                          # ⭐ 编译配置（板型/样式/OTA URL 的实际生效值）
 │                                      #   修改这里的 CONFIG_OTA_URL 可永久指定服务器
 │
+├── releases/                          # 📦 固件成品归档
+│   └── lichuang-dev-2.2.10/           # ⭐ 设备现役固件镜像（5 个 bin + SHA256 + 烧录地址表）
+│
+├── legacy/                            # 🗄️ 历史源码归档
+│   └── lichuang-dev-2.2.10-source/    #   现役固件的源码快照（caption 协议实现参考）
+│
 ├── build/                             # 编译产物（git 忽略，编译后自动生成）
 │   ├── xiaozhi.bin                    #   主固件（烧录地址 0x20000）
 │   ├── bootloader/bootloader.bin      #   引导程序（烧录地址 0x0）
@@ -116,6 +122,18 @@ ai-caption-firmware/
 │
 └── README.md                          # 本文件
 ```
+
+### 当前生产状态（2026-08-23）
+
+- **设备现役固件**：`releases/lichuang-dev-2.2.10/` 中的归档镜像（回刷方法见该目录 README）。
+  其源码快照在 `legacy/lichuang-dev-2.2.10-source/`，核心是 `application.cc` 的
+  `UpdateCaption`（stt 消息 `caption.action` 协议：`partial` 替换活动行 / `append` 追加历史行 /
+  `stream_id`+`seq` 流校验）。
+- **配套后端**：[ai-caption-server](https://github.com/artinsteinbrecher-lab/ai-caption-server)
+  已实现该协议（ASR 中间结果发 `partial`、定稿发 `append`）+ 阿里云 ASR 长连接。
+- **主线代码**：`main/` 为 2.2.6 基线，`lichuang-caption` 板型已注册进 Kconfig/CMake，
+  可通过 `idf.py menuconfig` → Board Type 选择「立创·实战派 ESP32-S3 字幕设备」编译。
+  注意：主线字幕显示逻辑与 legacy 快照尚未合并，待合并前设备请使用归档镜像。
 
 ### 关键文件说明
 
