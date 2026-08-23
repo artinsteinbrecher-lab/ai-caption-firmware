@@ -41,7 +41,7 @@ E:\改版\firmware\main\display\lcd_display.cc
 - 编译成功：ESP-IDF 5.5.4，应用大小约 2.93 MB，目标分区保留 29% 空间。
 - 已烧录至 COM5，固定地址写入，未擦除 Wi-Fi/NVS。
 - 启动日志确认：`App version: 2.2.8`、`SKU=lichuang-dev`。
-- 设备已请求 OTA `111.230.92.145:8003`，并连接 WebSocket `ws://111.230.92.145:8000/xiaozhi/v1/`。
+- 设备已请求 OTA `<服务器IP>:8003`，并连接 WebSocket `ws://<服务器IP>:8000/xiaozhi/v1/`。
 - 设备启动后进入 `listening` 状态。
 
 ## 2.2.8 显示实现
