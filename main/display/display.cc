@@ -49,6 +49,18 @@ void Display::ClearChatMessages() {
     // Default empty implementation, override in subclasses if needed
 }
 
+void Display::ShowCaptionWaiting(const char* text) {
+    SetChatMessage("caption", text);
+}
+
+void Display::UpdateCaption(const char* text, bool /*is_final*/) {
+    SetChatMessage("caption", text);
+}
+
+void Display::ResetCaption() {
+    SetChatMessage("caption", "");
+}
+
 void Display::SetTheme(Theme* theme) {
     current_theme_ = theme;
     Settings settings("display", true);

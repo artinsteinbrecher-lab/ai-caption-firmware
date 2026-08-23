@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <memory>
+#include <string>
 
 #define PREVIEW_IMAGE_DURATION_MS 5000
 
@@ -35,8 +36,15 @@ protected:
     esp_timer_handle_t preview_timer_ = nullptr;
     std::unique_ptr<LvglImage> preview_image_cached_ = nullptr;
     bool hide_subtitle_ = false;  // Control whether to hide chat messages/subtitles
+    bool caption_mode_active_ = false;
+    // Bounded, visible-only caption state.  It is cleared on every audio
+    // channel reconnect and never stores a conversation history.
+    std::string caption_history_;
+    std::string caption_partial_;
 
     void InitializeLcdThemes();
+    void EnterCaptionModeLocked();
+    void RenderCaptionLocked();
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
@@ -49,6 +57,10 @@ public:
     virtual void SetEmotion(const char* emotion) override;
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void ClearChatMessages() override;
+    virtual void ShowCaptionWaiting(const char* text = "") override;
+    virtual void UpdateCaption(const char* text, bool is_final) override;
+    virtual void ResetCaption() override;
+    virtual void UpdateStatusBar(bool update_all = false) override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;
     virtual void SetupUI() override;
     // Add theme switching function

@@ -36,6 +36,12 @@ public:
     virtual void SetEmotion(const char* emotion);
     virtual void SetChatMessage(const char* role, const char* content);
     virtual void ClearChatMessages();
+    // Caption-only devices use a dedicated full-screen transcript surface.
+    // The LCD implementation owns the bounded visible window; the generic
+    // fallback keeps non-LCD boards functional.
+    virtual void ShowCaptionWaiting(const char* text = "");
+    virtual void UpdateCaption(const char* text, bool is_final);
+    virtual void ResetCaption();
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);
