@@ -139,7 +139,7 @@ ai-caption-firmware/
 
 | 文件 | 作用 | 什么时候需要改 |
 |------|------|----------------|
-| `sdkconfig` 第601行 | `CONFIG_OTA_URL` — 设备开机时访问的服务器地址 | 更换服务器时 |
+| `main/Kconfig.projbuild` 中 `OTA_URL` | 设备开机时访问的服务器默认地址（也可在配网页面填写，无需改代码） | 想改默认服务器时 |
 | `main/boards/lichuang-caption/config.h` | LCD/麦克风/IO扩展芯片引脚定义 | 移植到其他硬件时 |
 | `main/display/lcd_display.cc` | 字幕显示区域、字体大小、背景颜色 | 调整显示效果时 |
 | `main/application.cc` | 字幕模式逻辑、重连策略 | 调整行为时 |

@@ -10,15 +10,17 @@
 
 ### 下载固件
 
-在 [Releases 页面](https://github.com/artinsteinbrecher-lab/ai-caption-firmware/releases) 下载最新版本的固件包，解压得到以下文件：
+预编译固件在本仓库 [`releases/lichuang-dev-2.2.10/`](../releases/lichuang-dev-2.2.10/) 目录（这是经过实际使用验证的稳定版，含完整字幕显示效果）。下载目录下全部 5 个 bin 文件：
 
 | 文件 | 烧录地址 |
 |------|----------|
-| `bootloader.bin` | `0x0` |
-| `partition-table.bin` | `0x8000` |
-| `ota_data_initial.bin` | `0xd000` |
-| `xiaozhi.bin` | `0x20000` |
-| `generated_assets.bin` | `0x800000` |
+| `bootloader-2.2.10.bin` | `0x0` |
+| `partition-table-2.2.10.bin` | `0x8000` |
+| `ota_data_initial-2.2.10.bin` | `0xd000` |
+| `xiaozhi-2.2.10.bin` | `0x20000` |
+| `generated_assets-2.2.10.bin` | `0x800000` |
+
+> 下载后可用目录里的 `SHA256SUMS.txt` 校验文件完整性。
 
 ### 安装烧录工具
 
@@ -36,23 +38,28 @@ Windows 中打开设备管理器，找到 `USB JTAG/serial debug unit` 对应的
 python -m esptool --chip esp32s3 -p COM5 -b 460800 \
   --before default_reset --after hard_reset write_flash \
   --flash_mode dio --flash_size 16MB --flash_freq 80m \
-  0x0 bootloader.bin \
-  0x8000 partition-table.bin \
-  0xd000 ota_data_initial.bin \
-  0x20000 xiaozhi.bin \
-  0x800000 generated_assets.bin
+  0x0 bootloader-2.2.10.bin \
+  0x8000 partition-table-2.2.10.bin \
+  0xd000 ota_data_initial-2.2.10.bin \
+  0x20000 xiaozhi-2.2.10.bin \
+  0x800000 generated_assets-2.2.10.bin
 ```
 
 > 把 `COM5` 替换为你实际的端口号。
+> 该命令不擦除 NVS 分区：如果设备之前配过网，WiFi 和服务器地址会保留。
 
 ---
 
 ## 方式二：自行编译（开发者）
 
+> **注意**：主线源码编译出的字幕显示为基础版；与实机一致的完整显示效果目前以方式一的
+> 预编译固件为准（其源码在 `legacy/lichuang-dev-2.2.10-source/`，向主线合并进行中）。
+> 只想使用的话请走方式一。
+
 ### 前提条件
 
 - Windows 10/11 或 Linux/macOS
-- [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/zh_CN/latest/esp32s3/get-started/)（安装时选 esp32s3 目标）
+- [ESP-IDF v5.5+](https://docs.espressif.com/projects/esp-idf/zh_CN/latest/esp32s3/get-started/)（安装时选 esp32s3 目标）
 - Python 3.10+
 - Git
 
@@ -77,12 +84,22 @@ Linux/macOS：
 . ~/esp/esp-idf/export.sh
 ```
 
-**3. 编译**
+**3. 选择目标芯片和板型**
+```bash
+idf.py set-target esp32s3
+idf.py menuconfig
+# 进入 Xiaozhi Assistant → Board Type
+# 选择「立创·实战派 ESP32-S3 字幕设备」，保存退出
+```
+
+> 不选板型会编译出默认的面包板固件，无法在立创实战派上正常使用。
+
+**4. 编译**
 ```bash
 idf.py build
 ```
 
-**4. 烧录**
+**5. 烧录**
 ```bash
 idf.py -p COM5 flash   # Windows，替换 COM5
 idf.py -p /dev/ttyUSB0 flash   # Linux
