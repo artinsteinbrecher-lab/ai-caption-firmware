@@ -20,6 +20,11 @@
 
 #define TAG "Application"
 
+namespace {
+bool StartsWith(const std::string& value, const std::string& prefix) {
+    return value.size() >= prefix.size() && value.compare(0, prefix.size(), prefix) == 0;
+}
+}  // namespace
 
 Application::Application() {
     event_group_ = xEventGroupCreate();
@@ -300,6 +305,11 @@ void Application::HandleNetworkConnectedEvent() {
     // Update the status bar immediately to show the network state
     auto display = Board::GetInstance().GetDisplay();
     display->UpdateStatusBar(true);
+    if (caption_mode_) {
+        // Once the network is available the device becomes a dedicated caption
+        // terminal.  The provisioning flow remains untouched before this point.
+        display->ShowCaptionWaiting("等待语音…");
+    }
 }
 
 void Application::HandleNetworkDisconnectedEvent() {
@@ -313,6 +323,62 @@ void Application::HandleNetworkDisconnectedEvent() {
     // Update the status bar immediately to show the network state
     auto display = Board::GetInstance().GetDisplay();
     display->UpdateStatusBar(true);
+}
+
+void Application::UpdateCaption(Display* display, const std::string& text, const std::string& action,
+                                const std::string& stream_id, int64_t seq) {
+    if (!stream_id.empty()) {
+        if (stream_id != caption_stream_id_) {
+            caption_stream_id_ = stream_id;
+            caption_last_seq_ = -1;
+            caption_legacy_text_.clear();
+        }
+        if (seq >= 0) {
+            if (seq <= caption_last_seq_) {
+                ESP_LOGD(TAG, "Ignoring stale caption packet seq=%lld", static_cast<long long>(seq));
+                return;
+            }
+            caption_last_seq_ = seq;
+        }
+    }
+
+    if (display == nullptr) {
+        return;
+    }
+
+    if (action == "append") {
+        display->UpdateCaption(text.c_str(), true);
+        caption_legacy_text_.clear();
+    } else if (action == "partial") {
+        display->UpdateCaption(text.c_str(), false);
+        caption_legacy_text_ = text;
+    } else if (action == "reset") {
+        display->ResetCaption();
+        caption_legacy_text_.clear();
+    } else {
+        // Legacy servers only send a snapshot in stt.text.  Prefix-aware
+        // replacement handles normal streaming ASR; a non-prefix change marks
+        // the start of a new utterance and commits the previous one.
+        if (caption_legacy_text_.empty() || text == caption_legacy_text_ || StartsWith(text, caption_legacy_text_)) {
+            display->UpdateCaption(text.c_str(), false);
+        } else if (!StartsWith(caption_legacy_text_, text)) {
+            display->UpdateCaption(caption_legacy_text_.c_str(), true);
+            display->UpdateCaption(text.c_str(), false);
+        } else {
+            display->UpdateCaption(text.c_str(), false);
+        }
+        caption_legacy_text_ = text;
+    }
+}
+
+void Application::ResetCaptionSession(Display* display) {
+    caption_legacy_text_.clear();
+    caption_stream_id_.clear();
+    caption_last_seq_ = -1;
+    if (display != nullptr) {
+        display->ResetCaption();
+        display->ShowCaptionWaiting("等待语音…");
+    }
 }
 
 void Application::HandleActivationDoneEvent() {
@@ -555,6 +621,12 @@ void Application::InitializeProtocol() {
         // Parse JSON data
         auto type = cJSON_GetObjectItem(root, "type");
         if (strcmp(type->valuestring, "tts") == 0) {
+            if (caption_mode_) {
+                // Caption-only device: the backend normally never sends TTS in
+                // caption mode; ignore it defensively if it does.
+                ESP_LOGW(TAG, "Ignoring TTS message in caption mode");
+                return;
+            }
             auto state = cJSON_GetObjectItem(root, "state");
             if (strcmp(state->valuestring, "start") == 0) {
                 Schedule([this]() {
@@ -584,15 +656,42 @@ void Application::InitializeProtocol() {
             auto text = cJSON_GetObjectItem(root, "text");
             if (cJSON_IsString(text)) {
                 ESP_LOGI(TAG, ">> %s", text->valuestring);
-                Schedule([display, message = std::string(text->valuestring), this]() {
-                    if (caption_mode_) {
-                        display->SetChatMessage("caption", message.c_str());
-                    } else {
-                        display->SetChatMessage("user", message.c_str());
+                if (caption_mode_) {
+                    // Caption transport: an optional "caption" object carries
+                    // action (partial/append/reset), stream_id and seq.  Plain
+                    // stt text from legacy servers is handled heuristically.
+                    std::string action = "legacy";
+                    std::string stream_id;
+                    int64_t seq = -1;
+                    auto caption = cJSON_GetObjectItem(root, "caption");
+                    if (cJSON_IsObject(caption)) {
+                        auto operation = cJSON_GetObjectItem(caption, "action");
+                        if (cJSON_IsString(operation) && operation->valuestring != nullptr) {
+                            action = operation->valuestring;
+                        }
+                        auto stream = cJSON_GetObjectItem(caption, "stream_id");
+                        if (cJSON_IsString(stream) && stream->valuestring != nullptr) {
+                            stream_id = stream->valuestring;
+                        }
+                        auto sequence = cJSON_GetObjectItem(caption, "seq");
+                        if (cJSON_IsNumber(sequence)) {
+                            seq = static_cast<int64_t>(sequence->valuedouble);
+                        }
                     }
-                });
+                    Schedule([this, display, message = std::string(text->valuestring), action, stream_id, seq]() {
+                        UpdateCaption(display, message, action, stream_id, seq);
+                    });
+                } else {
+                    Schedule([display, message = std::string(text->valuestring)]() {
+                        display->SetChatMessage("user", message.c_str());
+                    });
+                }
             }
         } else if (strcmp(type->valuestring, "llm") == 0) {
+            if (caption_mode_) {
+                ESP_LOGW(TAG, "Ignoring LLM message in caption mode");
+                return;
+            }
             auto emotion = cJSON_GetObjectItem(root, "emotion");
             if (cJSON_IsString(emotion)) {
                 Schedule([display, emotion_str = std::string(emotion->valuestring)]() {
@@ -761,6 +860,9 @@ void Application::ContinueOpenAudioChannel(ListeningMode mode) {
         if (!protocol_->OpenAudioChannel()) {
             return;
         }
+        if (caption_mode_) {
+            ResetCaptionSession(board.GetDisplay());
+        }
     }
 
     SetListeningMode(mode);
@@ -874,6 +976,9 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
         if (!protocol_->OpenAudioChannel()) {
             audio_service_.EnableWakeWordDetection(true);
             return;
+        }
+        if (caption_mode_) {
+            ResetCaptionSession(board.GetDisplay());
         }
     }
 

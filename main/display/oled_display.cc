@@ -161,10 +161,16 @@ void OledDisplay::SetChatMessage(const char* role, const char* content) {
             lv_obj_add_flag(content_right_, LV_OBJ_FLAG_HIDDEN);
         } else {
             if (strcmp(role, "caption") == 0 && content_left_ != nullptr) {
-                // caption 模式：隐藏情感图标，文字居中换行
+                // caption 模式：黑底白字，隐藏情感图标与顶栏，文字左对齐换行
                 lv_obj_add_flag(content_left_, LV_OBJ_FLAG_HIDDEN);
+                if (top_bar_ != nullptr) {
+                    lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
+                }
+                lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), 0);
+                lv_obj_set_style_bg_color(content_right_, lv_color_black(), 0);
                 lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
-                lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
+                lv_obj_set_style_text_color(chat_message_label_, lv_color_white(), 0);
+                lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_LEFT, 0);
                 lv_obj_set_width(chat_message_label_, width_ - 4);
                 lv_obj_set_style_pad_top(chat_message_label_, 2, 0);
             } else if (content_left_ != nullptr) {

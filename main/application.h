@@ -11,6 +11,7 @@
 #include <deque>
 #include <memory>
 #include <functional>
+#include <cstdint>
 
 #include "protocol.h"
 #include "ota.h"
@@ -39,6 +40,8 @@ enum AecMode {
     kAecOnDeviceSide,
     kAecOnServerSide,
 };
+
+class Display;
 
 class Application {
 public:
@@ -135,6 +138,11 @@ private:
     ListeningMode listening_mode_ = kListeningModeAutoStop;
     AecMode aec_mode_ = kAecOff;
     std::string last_error_message_;
+    // Packet ordering and legacy-stream deduplication only.  The LCD owns the
+    // bounded visible caption window; no conversation history is kept here.
+    std::string caption_legacy_text_;
+    std::string caption_stream_id_;
+    int64_t caption_last_seq_ = -1;
     AudioService audio_service_;
     std::unique_ptr<Ota> ota_;
 
@@ -178,6 +186,9 @@ private:
     void ShowActivationCode(const std::string& code, const std::string& message);
     void SetListeningMode(ListeningMode mode);
     ListeningMode GetDefaultListeningMode() const;
+    void UpdateCaption(Display* display, const std::string& text, const std::string& action,
+                       const std::string& stream_id, int64_t seq);
+    void ResetCaptionSession(Display* display);
     
     // State change handler called by state machine
     void OnStateChanged(DeviceState old_state, DeviceState new_state);

@@ -22,6 +22,40 @@ LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 LV_FONT_DECLARE(BUILTIN_ICON_FONT);
 LV_FONT_DECLARE(font_awesome_30_4);
 
+namespace {
+constexpr lv_coord_t kCaptionPadding = 8;
+
+std::string JoinCaptionText(const std::string& history, const std::string& partial) {
+    if (history.empty()) {
+        return partial;
+    }
+    if (partial.empty()) {
+        return history;
+    }
+    return history + "\n" + partial;
+}
+
+void RemoveFirstUtf8Character(std::string* text) {
+    if (text->empty()) {
+        return;
+    }
+    size_t next = 1;
+    while (next < text->size() && (static_cast<unsigned char>((*text)[next]) & 0xC0) == 0x80) {
+        ++next;
+    }
+    text->erase(0, next);
+}
+
+void RemoveOldestCaptionLine(std::string* history) {
+    const size_t newline = history->find('\n');
+    if (newline == std::string::npos) {
+        RemoveFirstUtf8Character(history);
+        return;
+    }
+    history->erase(0, newline + 1);
+}
+}  // namespace
+
 void LcdDisplay::InitializeLcdThemes() {
     auto text_font = std::make_shared<LvglBuiltInFont>(&BUILTIN_TEXT_FONT);
     auto icon_font = std::make_shared<LvglBuiltInFont>(&BUILTIN_ICON_FONT);
@@ -502,6 +536,14 @@ void LcdDisplay::SetupUI() {
 #define  MAX_MESSAGES 20
 #endif
 void LcdDisplay::SetChatMessage(const char* role, const char* content) {
+    if (role != nullptr && strcmp(role, "caption") == 0) {
+        UpdateCaption(content, false);
+        return;
+    }
+    if (role != nullptr && strcmp(role, "caption_waiting") == 0) {
+        ShowCaptionWaiting(content);
+        return;
+    }
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetChatMessage('%s', '%s') called before SetupUI() - message will be lost!", role, content);
     }
@@ -599,6 +641,11 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         lv_obj_set_style_pad_all(caption_label, 0, 0);
         lv_obj_center(caption_label);
         chat_message_label_ = caption_label;
+        return;
+    }
+    if (caption_mode_active_) {
+        // Caption mode never falls back to message bubbles, status text, or
+        // assistant output after the caption surface is active.
         return;
     }
 
@@ -736,6 +783,9 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
 }
 
 void LcdDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
+    if (caption_mode_active_) {
+        return;
+    }
     DisplayLockGuard lock(this);
     if (content_ == nullptr) {
         return;
@@ -1033,6 +1083,9 @@ void LcdDisplay::SetupUI() {
 }
 
 void LcdDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
+    if (caption_mode_active_) {
+        return;
+    }
     DisplayLockGuard lock(this);
     if (preview_image_ == nullptr) {
         ESP_LOGE(TAG, "Preview image is not initialized");
@@ -1069,6 +1122,14 @@ void LcdDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
 }
 
 void LcdDisplay::SetChatMessage(const char* role, const char* content) {
+    if (role != nullptr && strcmp(role, "caption") == 0) {
+        UpdateCaption(content, false);
+        return;
+    }
+    if (role != nullptr && strcmp(role, "caption_waiting") == 0) {
+        ShowCaptionWaiting(content);
+        return;
+    }
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetChatMessage('%s', '%s') called before SetupUI() - message will be lost!", role, content);
     }
@@ -1077,6 +1138,10 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         if (setup_ui_called_) {
             ESP_LOGW(TAG, "SetChatMessage('%s', '%s') failed: chat_message_label_ is nullptr (SetupUI() was called but label not created)", role, content);
         }
+        return;
+    }
+    if (caption_mode_active_) {
+        // Caption mode never falls back to status text or assistant output.
         return;
     }
 
@@ -1147,6 +1212,9 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
 
 void LcdDisplay::ClearChatMessages() {
     DisplayLockGuard lock(this);
+    if (caption_mode_active_) {
+        return;
+    }
     // In non-wechat mode, just clear the chat message label and hide the bar
     if (chat_message_label_ != nullptr) {
         lv_label_set_text(chat_message_label_, "");
@@ -1157,9 +1225,153 @@ void LcdDisplay::ClearChatMessages() {
 }
 #endif
 
+void LcdDisplay::EnterCaptionModeLocked() {
+    caption_mode_active_ = true;
+
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), 0);
+    if (container_ != nullptr) {
+        lv_obj_set_style_bg_color(container_, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(container_, LV_OPA_COVER, 0);
+    }
+    if (emoji_box_ != nullptr) {
+        lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (emoji_label_ != nullptr) {
+        lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (emoji_image_ != nullptr) {
+        lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (preview_image_ != nullptr) {
+        lv_obj_add_flag(preview_image_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (gif_controller_) {
+        gif_controller_->Stop();
+    }
+    if (top_bar_ != nullptr) {
+        lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (status_bar_ != nullptr) {
+        lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (low_battery_popup_ != nullptr) {
+        lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    if (bottom_bar_ != nullptr) {
+        lv_obj_set_size(bottom_bar_, LV_HOR_RES, LV_VER_RES);
+        lv_obj_align(bottom_bar_, LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_set_style_bg_color(bottom_bar_, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_COVER, 0);
+        lv_obj_set_style_pad_all(bottom_bar_, kCaptionPadding, 0);
+        // This surface must always follow the newest subtitle.  It accepts no
+        // touch scrolling and never exposes a historical chat view.
+        lv_obj_clear_flag(bottom_bar_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(bottom_bar_, LV_DIR_NONE);
+        lv_obj_set_scrollbar_mode(bottom_bar_, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (content_ != nullptr) {
+        lv_obj_clear_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(content_, LV_DIR_NONE);
+    }
+
+    if (chat_message_label_ != nullptr) {
+        lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(chat_message_label_, LV_HOR_RES - 2 * kCaptionPadding);
+        lv_obj_set_style_text_color(chat_message_label_, lv_color_white(), 0);
+        lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_set_style_pad_all(chat_message_label_, 0, 0);
+        lv_obj_align(chat_message_label_, LV_ALIGN_TOP_LEFT, 0, 0);
+    }
+}
+
+void LcdDisplay::RenderCaptionLocked() {
+    if (bottom_bar_ == nullptr || chat_message_label_ == nullptr) {
+        return;
+    }
+
+    const lv_coord_t viewport_height = LV_VER_RES - 2 * kCaptionPadding;
+    while (true) {
+        const std::string rendered = JoinCaptionText(caption_history_, caption_partial_);
+        lv_label_set_text(chat_message_label_, rendered.c_str());
+        lv_obj_update_layout(bottom_bar_);
+
+        if (lv_obj_get_height(chat_message_label_) <= viewport_height) {
+            break;
+        }
+        // Remove only completed sentences first.  This precisely implements
+        // a top-deleting rolling window instead of retaining off-screen chat.
+        if (!caption_history_.empty()) {
+            RemoveOldestCaptionLine(&caption_history_);
+            continue;
+        }
+        // A single unusually long live sentence must also remain bounded.
+        if (!caption_partial_.empty()) {
+            RemoveFirstUtf8Character(&caption_partial_);
+            continue;
+        }
+        break;
+    }
+
+    lv_obj_scroll_to_y(bottom_bar_, lv_obj_get_scroll_bottom(bottom_bar_), LV_ANIM_OFF);
+}
+
+void LcdDisplay::ShowCaptionWaiting(const char* text) {
+    DisplayLockGuard lock(this);
+    EnterCaptionModeLocked();
+    caption_history_.clear();
+    caption_partial_.clear();
+    if (chat_message_label_ != nullptr) {
+        lv_label_set_text(chat_message_label_, text == nullptr ? "" : text);
+        lv_obj_update_layout(bottom_bar_);
+        lv_obj_scroll_to_y(bottom_bar_, 0, LV_ANIM_OFF);
+    }
+}
+
+void LcdDisplay::UpdateCaption(const char* text, bool is_final) {
+    DisplayLockGuard lock(this);
+    EnterCaptionModeLocked();
+
+    const std::string incoming = text == nullptr ? "" : text;
+    if (is_final) {
+        if (!incoming.empty()) {
+            if (!caption_history_.empty()) {
+                caption_history_ += '\n';
+            }
+            caption_history_ += incoming;
+        }
+        caption_partial_.clear();
+    } else {
+        caption_partial_ = incoming;
+    }
+    RenderCaptionLocked();
+}
+
+void LcdDisplay::ResetCaption() {
+    DisplayLockGuard lock(this);
+    EnterCaptionModeLocked();
+    caption_history_.clear();
+    caption_partial_.clear();
+    if (chat_message_label_ != nullptr) {
+        lv_label_set_text(chat_message_label_, "");
+        lv_obj_update_layout(bottom_bar_);
+        lv_obj_scroll_to_y(bottom_bar_, 0, LV_ANIM_OFF);
+    }
+}
+
+void LcdDisplay::UpdateStatusBar(bool update_all) {
+    if (caption_mode_active_) {
+        return;
+    }
+    LvglDisplay::UpdateStatusBar(update_all);
+}
+
 void LcdDisplay::SetEmotion(const char* emotion) {
-    // Caption-only device: disable all emotion animations
-    return;
+    if (caption_mode_active_) {
+        // Caption surface active: no emotion animations
+        return;
+    }
 
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetEmotion('%s') called before SetupUI() - emotion will not be displayed!", emotion);
