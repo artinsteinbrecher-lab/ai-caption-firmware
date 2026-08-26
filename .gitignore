@@ -9,7 +9,9 @@ sdkconfig.old
 sdkconfig
 dependencies.lock
 .env
-releases/
+# 忽略本地构建产物，但保留入库的生产固件归档
+releases/*
+!releases/lichuang-dev-2.2.10/
 main/assets/lang_config.h
 main/mmap_generate_emoji.h
 .DS_Store
