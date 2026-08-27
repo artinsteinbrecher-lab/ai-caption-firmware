@@ -1,7 +1,7 @@
 # 运维交接手册（OPERATIONS）
 
 > 面向接手本项目的人或 AI 助手。读完本文即可安全操作整套系统。
-> 最后更新：2026-08-26
+> 最后更新：2026-08-27
 
 ## 一、系统架构
 
@@ -27,7 +27,7 @@
 | 仓库 | 角色 | 关键分支/目录 |
 |---|---|---|
 | ai-caption-firmware | 固件 | `main`（可编译主线）；`releases/lichuang-dev-2.2.10/`（生产 bin 归档）；`legacy/lichuang-dev-2.2.10-source/`（生产源码归档） |
-| ai-caption-server | 后端 | `master`（生产代码）；`production-live-backup-20260823`（8月23日上午手工版备份） |
+| ai-caption-server | 后端 | `production-live-backup-20260823`（**生产代码**：8月23日手工版 + 事件名修复 `530c2a6`，A/B 终审胜出）；`master`（重构版，暂不上线） |
 
 ## 三、服务器关键位置
 
@@ -37,8 +37,8 @@
 | `...\data\.config.yaml` | **运行时配置（含真实 API Key，永不入 git）** |
 | `...\tmp\server.log` | 运行日志 |
 | `C:\ops\caption-port-watchdog.ps1` + `C:\ops\watchdog.log` | 8000 端口守护（也在仓库 `tools/ops/`） |
-| `C:\backups\` | git bundle + 整目录 zip 备份 |
-| `C:\ai-caption-server-old-20260823` | 8月23日上午手工版后端目录（配置已补齐，可用于 A/B） |
+| `C:\backups\` | 整目录 zip 备份（最新：`ai-caption-server-full-20260827.zip`，含 .git。注意：服务器仓库是部分克隆，`git bundle` 会因需连 GitHub 补对象而失败，备份以 zip 为准） |
+| `C:\ai-caption-server-refactor-20260827` | 重构版后端目录（08-27 A/B 终审后下线暂存，随时可切回） |
 
 计划任务：
 
@@ -52,9 +52,9 @@
 | `caption_mode` | `true` | 纯字幕，不走 LLM/TTS |
 | `semantic_punctuation_enabled` | `false` | VAD 断句（低延迟）；true 为语义断句（准但慢） |
 | `max_sentence_silence` | `900` | 停顿 900ms 定稿一句 |
-| `idle_timeout_sec` | `180` | 静音 3 分钟才断阿里云任务（过小会导致停顿后首句重连卡顿） |
-| `caption.partial_emit_interval_ms` | `0` | **服务器不节流**。设备固件自带 120ms 渲染节流，双重节流会导致字幕跳动/闪烁 |
-| `caption.chinese_only`（代码默认） | `true` | 拦日文假名/韩文/俄文及无汉字结果 |
+| `idle_timeout_sec` | `180` | 静音 3 分钟才断阿里云任务（过小会导致停顿后首句重连卡顿）。**手工版从 ASR 配置节读取，08-27 已补入现网配置** |
+| `caption.partial_emit_interval_ms` | `0` | 重构版专用（手工版 partial 直发、无此配置）。设备固件自带 120ms 渲染节流，双重节流会导致字幕跳动/闪烁 |
+| `caption.chinese_only`（代码默认） | `true` | 重构版专用：拦日文假名/韩文/俄文及无汉字结果（手工版不过滤） |
 | `close_connection_no_voice_time` | `3600` | 设备静音 1 小时才断连 |
 | `enable_websocket_ping` | `true` | 心跳保活 |
 
@@ -71,7 +71,7 @@
 
 | 症状 | 排查/处理 |
 |---|---|
-| 设备连上但不出字幕 | ① 查 `data\.config.yaml` 是否存在且含 Key（历史事故：切目录后配置缺失）② 看 server.log 有无 ASR 连接/鉴权错误 ③ 设备断电重连排除僵尸 WebSocket |
+| 设备连上但不出字幕 | ① 查 `data\.config.yaml` 是否存在且含 Key（历史事故：切目录后配置缺失）② 看 server.log 有无 ASR 连接/鉴权错误 ③ 设备断电重连排除僵尸 WebSocket ④ `grep REDACTED` 检查源码是否被脱敏工具洗坏（08-27 事故：`task-started` 含 `sk-` 被误洗成 `ta[REDACTED]`，事件永不匹配、音频不发、任务被阿里云 1007 关闭） |
 | 8000 端口死、进程还活着 | Watchdog 60 秒内自愈；根因是公网垃圾流量打挂 aiohttp（WinError 64），长期方案是防火墙限源或开 server.auth |
 | 字幕跳动/闪烁 | 检查 `caption.partial_emit_interval_ms` 是否被改回非 0（双重节流） |
 | 停顿后首句卡数秒 | 检查 `idle_timeout_sec`（重连成本）；测 `Resolve-DnsName dashscope.aliyuncs.com` 是否秒级（曾出现 4.3s 冷解析） |
@@ -81,9 +81,9 @@
 
 ## 七、未决事项
 
-1. **A/B 终审**：用户反馈当前手感与 8 月 23 日上午手工版相比「还差一点」。旧版在 `C:\ai-caption-server-old-20260823`（配置已补齐）。公平对比流程：禁 Watchdog → 目录互换 → 重启 → 设备重上电 → 同样话术两轮打分。若旧版胜出，剩余嫌疑为 `chinese_only` 拦截句首无汉字碎片、`finalize_caption` 补句号等重构版独有行为
-2. **8000 端口无鉴权**：公网可连。可选加固：安全组限源 IP 或启用 `server.auth`（需设备配套）
-3. **服务器 SSH 为密码登录**：建议换密钥并禁密码
+1. ~~**A/B 终审**~~：**已完结（08-27）**。手工版胜出（流动感/句首跟手/闪烁/准确率 = 7/8/8/7 vs 重构版 6/8/6/7），已固定为生产版本。重构版若要复活，先改：`chinese_only` 句首拦截、`finalize_caption` 补句号、partial 稳定前缀逻辑（闪烁差 2 分是主要差距来源）
+2. **8000 端口无鉴权**：公网可连。可选加固：安全组限源 IP（需确认设备出口 IP 是否固定）或启用 `server.auth`（需设备配套）
+3. **重构版洗码残留**：快照分支中 `performance_tester\*.py`（3 个）与散落副本 `main\xiaozhi-server\aliyunbl_stream.py` 仍含 REDACTED 损坏（不影响运行），择机清理。**任何快照/备份分支使用前先 `grep REDACTED`**
 
 ## 八、历史大事记
 
@@ -91,3 +91,4 @@
 - 08-23 下午：受控升级到重构版（含测试/预检/中文过滤）；字体/显示与成品同源化（PR #2~#4）
 - 08-23：双仓库 git 化、密钥审计、真实 2.2.10 源码找回归档
 - 08-26：8000 监听器被扫挂 → 部署 Watchdog；仓库固件归档误删三天后找回（gitignore 白名单加固）；确诊双重节流并关闭服务器端节流；idle 30→180
+- 08-27：A/B 终审：手工版 30 分 vs 重构版 27 分，手工版转正。终审中确诊历史脱敏事故——密钥扫描工具把源码 `task-started/finished/failed`（含 `sk-`）洗成 `ta[REDACTED]`，导致快照版完全不出字幕；修复见服务器提交 `092fe17` / GitHub `530c2a6`。现网 ASR 配置补 `idle_timeout_sec: 180`；新 zip 备份 `ai-caption-server-full-20260827.zip`；SSH 改密钥登录并禁用密码认证
