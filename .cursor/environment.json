@@ -1,0 +1,6 @@
+{
+  "name": "ai-caption-firmware (ESP-IDF v5.5.2)",
+  "user": "root",
+  "image": "espressif/idf:v5.5.2",
+  "install": ". $IDF_PATH/export.sh && idf.py set-target esp32s3"
+}
